@@ -52,7 +52,7 @@ export default function Hero() {
       <div className="absolute inset-0 flex flex-col items-start justify-end p-4 rounded-3xl text-tertiary-c bg-linear-to-b from-black/50 to-black/90 ">
         <div className="flex flex-col gap-2 ">
           <h1 className="text-3xl md:text-4xl font-bold ">
-            <span className="text-primary-c">BC </span>
+            <span className="text-primary-c">BC</span>
             Gym Center — Your Fitness Starts Here
           </h1>
           <p className="text-lg font-light">

@@ -64,7 +64,7 @@ export default function Hero() {
               Contact Us
             </Button>
             <Button className="bg-primary-c text-secondary-c font-bold">
-              Join Now
+              <Link href={"/membership"}>Join Now</Link>
             </Button>
           </div>
         </div>

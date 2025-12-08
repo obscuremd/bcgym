@@ -21,7 +21,7 @@ export default function Header() {
 
         {/* Desktop Nav */}
         <nav className="hidden md:flex items-center gap-4">
-          <Link href="/find-talent">
+          <Link href="/membership">
             <Button className="bg-secondary-c text-primary-c">
               Gym Membership
             </Button>

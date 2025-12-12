@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import React from "react";
+import React, { useEffect, useMemo } from "react";
 import { useForm, Resolver } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
-// --- Schema ---
+// ----------------- Validation schema -----------------
 const membershipSchema = z.object({
   surname: z.string().min(1, "Surname is required"),
   firstName: z.string().min(1, "First name is required"),
@@ -48,17 +48,12 @@ const membershipSchema = z.object({
   previousMember: z.boolean().optional(),
   previousGymName: z.string().optional(),
 
-  // Arrival time
   arrivalTime: z.enum(["7:30-12:30", "12:30-16:30", "16:30-21:00"]).optional(),
 
-  // Plans: we store planType and planChoice
   planType: z.enum(["premium", "session"]).optional(),
   planChoice: z.string().optional(),
 
-  // Payment methods (array of strings)
   paymentMethods: z.array(z.string()).optional(),
-
-  // file upload placeholder (we'll accept FileList or undefined)
   proofOfPayment: z.any().optional(),
 
   agreeToTerms: z.boolean().refine(Boolean, "You must agree to the terms"),
@@ -66,7 +61,7 @@ const membershipSchema = z.object({
 
 type MembershipForm = z.infer<typeof membershipSchema>;
 
-// --- Data for plan options (as extracted from the PDF) ---
+// ----------------- Plans / lookup -----------------
 const premiumPlans = [
   { id: "premium_1m", label: "1 month — ₦85,000" },
   { id: "premium_2m", label: "2 months — ₦137,000" },
@@ -87,24 +82,35 @@ const sessionPlans = [
   { id: "session_60_3m", label: "60 entries / 3 months — ₦299,000" },
 ];
 
-const paymentMethodOptions = [
-  "Cash",
-  "Bank Transfer",
-  "Credit Card",
-  "Monthly Bank Debit",
-  "Instant Bank Transfer",
-  "Pay on Website",
-  "Installment",
-  "Crypto",
-];
+const planLookup: Record<string, { price: number; label: string }> = {
+  premium_1m: { price: 85000, label: "Premium — 1 Month" },
+  premium_2m: { price: 137000, label: "Premium — 2 Months" },
+  premium_3m: { price: 220000, label: "Premium — 3 Months" },
+  premium_5m: { price: 340000, label: "Premium — 5 Months" },
+  premium_8m: { price: 530000, label: "Premium — 8 Months" },
+  premium_1y: { price: 800000, label: "Premium — 1 Year" },
+  premium_2y: { price: 1600000, label: "Premium — 2 Years" },
 
-// --- Component ---
+  session_10: { price: 60000, label: "10 Entries / Month" },
+  session_15: { price: 75000, label: "15 Entries / Month" },
+  session_18: { price: 97000, label: "18 Entries / Month" },
+  session_20: { price: 115000, label: "20 Entries / Month" },
+  session_40_2m: { price: 220000, label: "40 Entries / 2 Months" },
+  session_50_2m: { price: 285000, label: "50 Entries / 2 Months" },
+  session_60_3m: { price: 299000, label: "60 Entries / 3 Months" },
+};
+
+// ADMIN EMAIL (you asked to use this for now)
+const ADMIN_EMAIL = "md.erhenede@gmil.com";
+
+// ----------------- Component -----------------
 export default function MembershipPage() {
   const {
     register,
     handleSubmit,
     watch,
     setValue,
+    getValues,
     formState: { errors, isSubmitting, isSubmitSuccessful },
   } = useForm<MembershipForm>({
     resolver: zodResolver(
@@ -121,51 +127,154 @@ export default function MembershipPage() {
 
   const medicalCondition = watch("medicalCondition");
   const planType = watch("planType");
+  const planChoice = watch("planChoice");
+  const emailValue = watch("email") ?? "";
 
-  async function onSubmit(values: MembershipForm) {
-    try {
-      // Build form data for potential file upload
-      const formData = new FormData();
-      Object.entries(values).forEach(([k, v]) => {
-        if (v === undefined || v === null) return;
-        // For arrays
-        if (Array.isArray(v)) {
-          v.forEach((item) => formData.append(k, String(item)));
-          return;
-        }
-        // FileList handling
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        if ((v as any) instanceof FileList) {
-          const files = v as unknown as FileList;
-          if (files.length > 0) formData.append(k, files[0]);
-          return;
-        }
-        formData.append(k, String(v));
+  // Load Paystack inline script once
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if ((window as any).PaystackPop) return;
+    const s = document.createElement("script");
+    s.src = "https://js.paystack.co/v1/inline.js";
+    s.async = true;
+    document.body.appendChild(s);
+    return () => {
+      // keep script (no need to remove)
+    };
+  }, []);
+
+  // ----------------- Pay button that only sends email & plan to Paystack -----------------
+  function PaystackPayButton({
+    email,
+    planChoice,
+  }: {
+    email: string;
+    planChoice: string;
+  }) {
+    const plan = planLookup[planChoice];
+
+    const onPay = () => {
+      if (!plan) {
+        alert("Please select a plan.");
+        return;
+      }
+      if (!email) {
+        alert("Please enter a valid email.");
+        return;
+      }
+
+      const PaystackPop = (window as any).PaystackPop;
+
+      if (!PaystackPop) {
+        alert(
+          "Payment gateway not loaded yet. Please wait 3 seconds and try again."
+        );
+        return;
+      }
+
+      const handler = PaystackPop.setup({
+        key: process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY!, // FIXED NAME
+        email,
+        amount: plan.price * 100,
+        currency: "NGN",
+        ref: `BCGYM-${Date.now()}`,
+        metadata: { planChoice },
+
+        callback: async (response: any) => {
+          try {
+            const values = getValues();
+            const fullName = `${values.surname} ${values.firstName}`.trim();
+
+            const adminEmailBody = `
+Payment Reference: ${response.reference}
+Plan: ${plan.label} — ₦${plan.price.toLocaleString()}
+Paid By: ${email}
+
+----- MEMBER DETAILS -----
+Full Name: ${fullName}
+Phone: ${values.phone}
+DOB: ${values.dateOfBirth}
+Address: ${values.homeAddress}
+Gender: ${values.gender}
+Age: ${values.age}
+City: ${values.city}
+State: ${values.state}
+Country: ${values.country}
+
+----- EMERGENCY -----
+Guarantor: ${values.guarantorName}
+Guarantor Phone: ${values.guarantorPhone}
+Relationship: ${values.relationship}
+Emergency Number: ${values.emergencyNumber}
+
+----- HEALTH -----
+Medical Condition: ${values.medicalCondition ? "Yes" : "No"}
+Medical Details: ${values.medicalDetails}
+Fitness Goals: ${values.fitnessGoals}
+Need Trainer: ${values.needTrainer ? "Yes" : "No"}
+Previous Member: ${values.previousMember ? "Yes" : "No"}
+Previous Gym: ${values.previousGymName}
+
+Arrival Time: ${values.arrivalTime}
+          `;
+
+            // send full details to admin
+            await fetch("/api/email", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                to: "md.erhenede@gmil.com",
+                subject: `New VIP Membership — ${plan.label}`,
+                body: adminEmailBody,
+              }),
+            });
+
+            // optional: send receipt to user
+            if (email) {
+              await fetch("/api/email", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  to: email,
+                  subject: "BC Gym — Payment Receipt",
+                  body: `Your payment was successful.\nReference: ${response.reference}\nPlan: ${plan.label}`,
+                }),
+              });
+            }
+
+            alert("Payment successful. Confirmation sent.");
+          } catch (err) {
+            console.error(err);
+            alert("Payment succeeded, but post-processing failed.");
+          }
+        },
+
+        onClose: () => {
+          console.log("Payment window closed.");
+        },
       });
 
-      // POST to your API endpoint (replace with real endpoint)
-      const res = await fetch("/api/membership", {
-        method: "POST",
-        body: formData,
-      });
+      handler.openIframe();
+    };
 
-      if (!res.ok) throw new Error("Submission failed");
-      alert("Membership form submitted — thank you!");
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (err: any) {
-      console.error(err);
-      alert("Failed to submit. Please try again.");
-    }
+    return (
+      <Button type="button" onClick={onPay} disabled={!email || !plan}>
+        {plan ? `Pay ₦${plan.price.toLocaleString()}` : "Select a plan"}
+      </Button>
+    );
   }
 
-  // helper: toggles a payment method in paymentMethods array
+  // Helper toggle payment methods
   function togglePaymentMethod(value: string) {
     const current: string[] = (watch("paymentMethods") as string[]) || [];
     if (current.includes(value)) {
       setValue(
         "paymentMethods",
         current.filter((v) => v !== value),
-        { shouldTouch: true, shouldValidate: true }
+        {
+          shouldTouch: true,
+          shouldValidate: true,
+        }
       );
     } else {
       setValue("paymentMethods", [...current, value], {
@@ -175,23 +284,41 @@ export default function MembershipPage() {
     }
   }
 
+  // When user submits the form directly (without using Paystack) we still POST membership (optional)
+  async function onSubmit(values: MembershipForm) {
+    try {
+      await fetch("/api/membership", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(values),
+      });
+      alert("Membership form submitted — thank you!");
+    } catch (err) {
+      console.error(err);
+      alert("Failed to submit. Please try again.");
+    }
+  }
+
+  // derived plan object for small UI convenience
+  const chosenPlan = useMemo(
+    () => planLookup[planChoice ?? ""] ?? null,
+    [planChoice]
+  );
+
   return (
     <div className="min-h-screen p-6 bg-muted rounded-3xl">
       <div className="p-8">
-        {/* Header */}
-        <header className="mb-6">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <div className="text-2xl font-bold">BC GYM CENTER</div>
-              <div className="text-sm text-muted-foreground">
-                07077767630 / 07063706551 • www.bcgymcenter.com
-              </div>
+        <header className="mb-6 flex items-center justify-between">
+          <div>
+            <div className="text-2xl font-bold">BC GYM CENTER</div>
+            <div className="text-sm text-muted-foreground">
+              07077767630 / 07063706551 • www.bcgymcenter.com
             </div>
-            <div className="text-right">
-              <div className="text-sm font-semibold">VIP MEMBERSHIP</div>
-              <div className="text-xs text-muted-foreground">
-                REGISTRATION FORM
-              </div>
+          </div>
+          <div className="text-right">
+            <div className="text-sm font-semibold">VIP MEMBERSHIP</div>
+            <div className="text-xs text-muted-foreground">
+              REGISTRATION FORM
             </div>
           </div>
         </header>
@@ -246,7 +373,10 @@ export default function MembershipPage() {
 
             <div>
               <Label>Email</Label>
-              <Input {...register("email")} placeholder="Email (optional)" />
+              <Input
+                {...register("email")}
+                placeholder="Email (optional, used for receipt)"
+              />
             </div>
 
             <div>
@@ -497,44 +627,6 @@ export default function MembershipPage() {
             </div>
           </section>
 
-          {/* Payment */}
-          <section className="border-t pt-4">
-            <h4 className="font-semibold mb-3">Payment Methods</h4>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-              {paymentMethodOptions.map((pm) => (
-                <label
-                  key={pm}
-                  className="flex items-center gap-2 p-2 border rounded-md cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    checked={(watch("paymentMethods") || []).includes(pm)}
-                    onChange={() => togglePaymentMethod(pm)}
-                    className="accent-primary-c"
-                  />
-                  <span className="text-sm">{pm}</span>
-                </label>
-              ))}
-            </div>
-
-            <div className="mt-3 text-sm">
-              <p>
-                <strong>Bank details</strong>: UBA • ACC NO: 1025207623 • ACC
-                NAME: BIRA RECRUITING AGENCY LIMITED
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                Send evidence of payment to bcgymcenter@gmail.com or via
-                WhatsApp to the numbers above.
-              </p>
-            </div>
-
-            <div className="mt-3">
-              <Label>Upload proof of payment (optional)</Label>
-              <input type="file" {...register("proofOfPayment")} />
-            </div>
-          </section>
-
           {/* Agreement / disclosure */}
           <section className="border-t pt-4">
             <h4 className="font-semibold mb-2">
@@ -579,21 +671,33 @@ export default function MembershipPage() {
             </div>
           </section>
 
-          {/* Submit */}
-          <div className="flex items-center justify-between gap-4 pt-4">
+          {/* Submit & Pay */}
+          <div className="flex flex-col md:flex-row items-center justify-between gap-4 pt-4">
             <div className="text-sm text-muted-foreground">
               By signing you agree to the terms above. Date & signature will be
               collected in person.
             </div>
-            <div className="flex gap-2">
+
+            <div className="flex gap-2 items-center">
+              {/* Paystack button — only needs email + planChoice */}
+              <PaystackPayButton
+                email={emailValue}
+                planChoice={planChoice ?? ""}
+              />
+
+              {/* A regular submit to save form without payment if desired */}
               <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting ? "Submitting..." : "Submit Registration"}
+                {isSubmitting
+                  ? "Submitting..."
+                  : "Submit Registration (Save Only)"}
               </Button>
+
               <Button
                 type="button"
                 variant="ghost"
                 onClick={() => {
-                  /* reset logic if you want */
+                  // Optionally clear; for simplicity we reload page to reset (or implement reset)
+                  window.location.reload();
                 }}
               >
                 Reset
@@ -602,7 +706,6 @@ export default function MembershipPage() {
           </div>
         </form>
 
-        {/* submission success note */}
         {isSubmitSuccessful && (
           <div className="mt-4 text-green-600">
             Form submitted successfully. We&apos;ll contact you shortly.

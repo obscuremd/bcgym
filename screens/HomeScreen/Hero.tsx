@@ -29,13 +29,13 @@ export default function Hero() {
   }, [media.length]);
 
   return (
-    <main className="relative w-full h-[90vh] md:h-[80vh]">
+    <main className="relative w-full h-[90vh] md:h-[80vh] overflow-hidden">
       <AnimatePresence>
         <motion.div
           key={index} // important
-          initial={{ opacity: 0, x: 100, scale: 0 }}
-          animate={{ opacity: 1, x: 0, scale: 1 }}
-          exit={{ opacity: 0, x: -100, scale: 0 }}
+          initial={{ opacity: 0, x: 100 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -100 }}
           transition={{ duration: 1.2, ease: "easeInOut" }}
           className="absolute inset-0"
         >

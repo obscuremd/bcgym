@@ -4,6 +4,7 @@ import { Bai_Jamjuree, Montserrat } from "next/font/google";
 import Header from "@/components/localComponents/header";
 import Footer from "@/components/localComponents/footer";
 import { ThemeProvider } from "@/components/ui/themeProvider";
+import Script from "next/script";
 
 // Load Bai Jamjuree font
 const baiJamjuree = Bai_Jamjuree({
@@ -23,6 +24,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
+      <Script
+        src="https://js.paystack.co/v1/inline.js"
+        strategy="afterInteractive"
+      />
+
       <ThemeProvider
         attribute="class"
         defaultTheme="dark"

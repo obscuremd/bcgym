@@ -1,5 +1,9 @@
+"use client";
+
 import { Instagram, MessageCircleDashed, Twitter } from "lucide-react";
 import { Button } from "../ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
+import { useState } from "react";
 
 export default function Footer() {
   return (
@@ -14,8 +18,7 @@ export default function Footer() {
             <li>Home</li>
             <li>About us</li>
             <li>Blog</li>
-            <li>Privacy Policy</li>
-            <li>Terms and Conditions</li>
+            <PolicyLinks />
           </ul>
         </div>
 
@@ -72,5 +75,50 @@ export default function Footer() {
         </p>
       </div>
     </footer>
+  );
+}
+
+function PolicyLinks() {
+  const [open, setOpen] = useState(false);
+  const [doc, setDoc] = useState<"Gym" | "Order" | null>(null);
+
+  const openDoc = (type: "Gym" | "Order") => {
+    setDoc(type);
+    setOpen(true);
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p
+        onClick={() => openDoc("Gym")}
+        className="hover:text-white cursor-pointer transition-colors"
+      >
+        Gym Policy
+      </p>
+      <p
+        onClick={() => openDoc("Order")}
+        className="hover:text-white cursor-pointer transition-colors"
+      >
+        Order Policy
+      </p>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-3xl h-[80vh] flex flex-col bg-transparent backdrop-blur-lg ">
+          <DialogHeader>
+            <DialogTitle>
+              {doc === "Gym" ? "Gym Policy" : "Order Policy"}
+            </DialogTitle>
+          </DialogHeader>
+
+          {/* Render PDF inline */}
+          <div className="w-full h-full overflow-y-auto">
+            <img
+              src={doc === "Gym" ? "/gym policy.png" : "/ORDER POLICY 1.jpg"}
+              className="flex-1 w-full rounded-md border border-gray-200"
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }
